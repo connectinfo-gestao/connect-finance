@@ -1,4 +1,4 @@
-import os, secrets, hashlib, time, threading
+import os, secrets, hashlib, time, threading, base64, binascii, re
 from flask import Flask, request, jsonify
 import psycopg
 from psycopg.types.json import Jsonb
@@ -22,7 +22,7 @@ def headers(r):
         r.headers['Access-Control-Allow-Methods']='GET, PUT, POST, OPTIONS'
     r.headers['X-Content-Type-Options']='nosniff'; r.headers['Referrer-Policy']='no-referrer'; r.headers['X-Frame-Options']='DENY'; r.headers['Cache-Control']='no-store'; r.headers['Vary']='Origin'; return r
 @app.get('/')
-def index(): return jsonify(app='Connect Finance',version='3.1-rc',sync=bool(EMAIL and HASH))
+def index(): return jsonify(app='Connect Finance',version='4.12-test',sync=bool(EMAIL and HASH))
 @app.get('/health')
 def health():
     try:
@@ -76,6 +76,35 @@ def state():
         if r: c.execute('INSERT INTO cf_history(revision,data) VALUES (%s,%s) ON CONFLICT DO NOTHING',(current,Jsonb(r[1])))
         c.execute('INSERT INTO cf_state VALUES (1,%s,%s) ON CONFLICT(id) DO UPDATE SET revision=excluded.revision,data=excluded.data',(current+1,Jsonb(d)))
         return jsonify(revision=current+1)
+
+@app.get('/receipts')
+def receipt_list():
+    with db() as c:
+        if not auth(c): return jsonify(error='Faça login'),401
+        c.execute('CREATE TABLE IF NOT EXISTS cf_receipts (id text PRIMARY KEY, image bytea, deleted boolean NOT NULL DEFAULT false)')
+        return jsonify(photos={i: 'deleted' if d else 'present' for i,d in c.execute('SELECT id,deleted FROM cf_receipts').fetchall()})
+@app.route('/receipts/<rid>',methods=['GET','PUT','POST'])
+def receipt_item(rid):
+    if not re.fullmatch(r'[A-Za-z0-9-]{1,100}',rid): return jsonify(error='ID inválido'),400
+    with db() as c:
+        if not auth(c): return jsonify(error='Faça login'),401
+        c.execute('CREATE TABLE IF NOT EXISTS cf_receipts (id text PRIMARY KEY, image bytea, deleted boolean NOT NULL DEFAULT false)')
+        if request.method=='GET':
+            r=c.execute('SELECT image FROM cf_receipts WHERE id=%s AND NOT deleted',(rid,)).fetchone()
+            return jsonify(image=base64.b64encode(r[0]).decode()) if r else (jsonify(error='Foto não encontrada'),404)
+        if request.method=='POST':
+            c.execute('INSERT INTO cf_receipts(id,deleted) VALUES (%s,true) ON CONFLICT(id) DO UPDATE SET image=NULL,deleted=true',(rid,))
+            return jsonify(ok=True)
+        r=c.execute('SELECT data FROM cf_state WHERE id=1').fetchone()
+        if not r or not any(isinstance(x,dict) and x.get('id')==rid for x in r[0].get('connect-finance-local-v1',[])): return jsonify(error='Lançamento ainda não sincronizado'),409
+        j=request.get_json(silent=True)
+        try:
+            b=base64.b64decode(j['image'],validate=True)
+            if len(b)>2*1024*1024 or not b.startswith(b'\xff\xd8') or not b.endswith(b'\xff\xd9'): raise ValueError()
+        except (TypeError,KeyError,ValueError,binascii.Error): return jsonify(error='Imagem JPEG inválida ou maior que 2 MB'),400
+        c.execute('INSERT INTO cf_receipts(id,image) VALUES (%s,%s) ON CONFLICT(id) DO NOTHING',(rid,b))
+        return jsonify(ok=True)
+
 @app.errorhandler(Exception)
 def error(e):
     from werkzeug.exceptions import HTTPException
