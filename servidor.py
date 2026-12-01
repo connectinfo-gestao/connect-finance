@@ -22,7 +22,7 @@ def headers(r):
         r.headers['Access-Control-Allow-Methods']='GET, PUT, POST, OPTIONS'
     r.headers['X-Content-Type-Options']='nosniff'; r.headers['Referrer-Policy']='no-referrer'; r.headers['X-Frame-Options']='DENY'; r.headers['Cache-Control']='no-store'; r.headers['Vary']='Origin'; return r
 @app.get('/')
-def index(): return jsonify(app='Connect Finance',version='4.13-test',sync=bool(EMAIL and HASH))
+def index(): return jsonify(app='Connect Finance',version='5.0-test',sync=bool(EMAIL and HASH))
 @app.get('/health')
 def health():
     try:
