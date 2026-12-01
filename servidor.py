@@ -22,7 +22,7 @@ def headers(r):
         r.headers['Access-Control-Allow-Methods']='GET, PUT, POST, OPTIONS'
     r.headers['X-Content-Type-Options']='nosniff'; r.headers['Referrer-Policy']='no-referrer'; r.headers['X-Frame-Options']='DENY'; r.headers['Cache-Control']='no-store'; r.headers['Vary']='Origin'; return r
 @app.get('/')
-def index(): return jsonify(app='Connect Finance',version='5.0-test',sync=bool(EMAIL and HASH))
+def index(): return jsonify(app='Connect Finance',version='5.1-test',sync=bool(EMAIL and HASH))
 @app.get('/health')
 def health():
     try:
@@ -52,7 +52,7 @@ def login():
     if not isinstance(p,str) or len(p)>256 or not isinstance(e,str) or not check_password_hash(HASH,p) or e.strip().lower()!=EMAIL: return jsonify(error='Credenciais inválidas'),401
     t=secrets.token_hex(32)
     with db() as c:
-        schema(c); c.execute('DELETE FROM cf_sessions WHERE expires<=now()'); c.execute("INSERT INTO cf_sessions(token,expires,scope) VALUES (%s,now()+interval '8 hours',%s)",(digest(t),SCOPE))
+        schema(c); c.execute('DELETE FROM cf_sessions WHERE expires<=now()'); c.execute("INSERT INTO cf_sessions(token,expires,scope) VALUES (%s,now()+(%s * interval '1 hour'),%s)",(digest(t),168 if j.get('remember') is True else 8,SCOPE))
     return jsonify(token=t)
 @app.post('/logout')
 def logout():
